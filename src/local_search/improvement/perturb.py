@@ -1,6 +1,6 @@
 import random
 
-random.seed = 0
+# Note: do NOT set random.seed = 0, it overwrites random.seed() function
 
 
 def single_shuffle(sequence):

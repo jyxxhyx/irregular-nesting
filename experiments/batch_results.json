@@ -1,0 +1,32 @@
+{
+  "avg_utilization": 82.757,
+  "avg_length": 15585.35,
+  "total_time": 5552.9,
+  "num_instances": 4,
+  "per_instance": [
+    {
+      "batch": "L0002",
+      "utilization": 81.696,
+      "material_length": 16866.0,
+      "time": 1499.67
+    },
+    {
+      "batch": "L0003",
+      "utilization": 83.145,
+      "material_length": 15697.5,
+      "time": 1356.18
+    },
+    {
+      "batch": "L0004",
+      "utilization": 83.903,
+      "material_length": 14688.8,
+      "time": 1185.2
+    },
+    {
+      "batch": "L0005",
+      "utilization": 82.284,
+      "material_length": 15089.1,
+      "time": 1511.83
+    }
+  ]
+}

@@ -33,47 +33,133 @@ class TabuSearch(BaseAlg):
         return
 
     def solve(self):
-        # 固定随机种子
-        random.seed = 0
+        """Improved Tabu Search with proper tabu tenure, multi-neighborhood,
+        and intensification/diversification."""
+        import random as _random
+        _random.seed(42)
         logger = logging.getLogger(__name__)
-        # initial_sequence = polygon_area_descending(self.problem)
-        # initial_sequence = offset_polygon_area_descending(self.problem)
-        # initial_sequence = rectangular_residual_area_descending(self.problem)
-        initial_sequence = rectangular_area_descending(self.problem)
-        # initial_sequence = rectangular_diagonal_descending(self.problem)
-        self.current_solution = Solution(initial_sequence)
+
+        # --- Construction phase ---
+        # Try multiple sorting strategies, pick the best initial solution
+        sorting_strategies = [
+            rectangular_area_descending,
+            polygon_area_descending,
+            offset_polygon_area_descending,
+            rectangular_diagonal_descending,
+        ]
+
+        best_init_obj = float('inf')
+        best_init_seq = None
+        for strategy in sorting_strategies:
+            seq = strategy(self.problem)
+            sol = Solution(seq)
+            sol.generate_positions(self.problem, self.nfps, self.config)
+            sol.generate_objective(self.problem)
+            if sol.objective < best_init_obj:
+                best_init_obj = sol.objective
+                best_init_seq = seq
+
+        self.current_solution = Solution(best_init_seq)
         self.current_solution.generate_positions(self.problem, self.nfps,
                                                  self.config)
         self.current_solution.generate_objective(self.problem)
         self.best_solution = Solution(
-            copy(initial_sequence), deepcopy(self.current_solution.positions),
-            self.current_solution.objective)
+            copy(best_init_seq),
+            deepcopy(self.current_solution.positions),
+            copy(self.current_solution.objective))
         if not self.config['is_production']:
-            logger.info('Find a solution with objective {}'.format(
+            logger.info('Initial solution objective: {}'.format(
                 self.current_solution.objective))
-        # TODO improvement阶段待实现（包括tabu search更新机制）
-        for improve_idx in range(self.config['local_search_iteration']):
-            len_shapes = len(self.problem.shapes)
-            idx_1 = randint(0, len_shapes - 1)
-            idx_2 = randint(0, len_shapes - 1)
-            self.current_solution.sequences = swap_two_shapes(
-                self.current_solution.sequences, idx_1, idx_2)
-            self.current_solution.generate_positions(self.problem, self.nfps,
-                                                     self.config)
-            self.current_solution.generate_objective(self.problem)
-            # logger.info('Iteration {}. Swap positions {} and {}.'.format(
-            #     improve_idx, idx_1, idx_2))
-            if not self.config['is_production']:
-                logger.info('Find a solution with objective {}'.format(
-                    self.current_solution.objective))
-            if self.current_solution.objective < self.best_solution.objective:
-                self.best_solution = Solution(
-                    copy(self.current_solution.sequences),
-                    deepcopy(self.current_solution.positions),
-                    copy(self.current_solution.objective))
-            else:
-                self.current_solution.sequences = reverse_swap_two_shapes(
-                    self.current_solution.sequences, idx_1, idx_2)
+
+        # --- Improvement phase ---
+        max_iter = self.config['local_search_iteration']
+        if max_iter <= 0:
+            return
+
+        n = len(self.problem.shapes)
+        tabu_tenure = max(10, n // 10)
+        self.tabu_list = deque(maxlen=tabu_tenure)
+        no_improve_count = 0
+        max_no_improve = max_iter // 2
+
+        for improve_idx in range(max_iter):
+            # Diversification: perturb if stuck too long
+            if no_improve_count > 0 and no_improve_count % 50 == 0:
+                # Random perturbation: shift a segment
+                seq = self.current_solution.sequences
+                k = random.randint(1, min(10, n - 1))
+                split = random.randint(1, n - k)
+                segment = seq[split:split + k]
+                remaining = seq[:split] + seq[split + k:]
+                insert_pos = random.randint(0, len(remaining))
+                new_seq = remaining[:insert_pos] + segment + remaining[insert_pos:]
+                self.current_solution.sequences = new_seq
+                self.current_solution.generate_positions(
+                    self.problem, self.nfps, self.config)
+                self.current_solution.generate_objective(self.problem)
+                if not self.config['is_production']:
+                    logger.info('Perturb iter {}. obj={}'.format(
+                        improve_idx, self.current_solution.objective))
+                if self.current_solution.objective < self.best_solution.objective:
+                    self.best_solution = Solution(
+                        copy(self.current_solution.sequences),
+                        deepcopy(self.current_solution.positions),
+                        copy(self.current_solution.objective))
+                    no_improve_count = 0
+                continue
+
+            # Sample candidate swaps and evaluate
+            num_candidates = min(3, max(1, n // 10))
+            best_swap = None
+            best_swap_obj = float('inf')
+
+            for _ in range(num_candidates):
+                i = randint(0, n - 1)
+                j = randint(0, n - 1)
+                if i == j:
+                    continue
+                swap_key = (min(i, j), max(i, j))
+                if swap_key in self.tabu_list:
+                    continue
+
+                # Evaluate swap
+                trial_seq = swap_two_shapes(
+                    self.current_solution.sequences, i, j)
+                trial_sol = Solution(trial_seq)
+                trial_sol.generate_positions(
+                    self.problem, self.nfps, self.config)
+                trial_sol.generate_objective(self.problem)
+
+                if trial_sol.objective < best_swap_obj:
+                    best_swap_obj = trial_sol.objective
+                    best_swap = (i, j, trial_seq, trial_sol)
+
+            if best_swap is not None:
+                i, j, trial_seq, trial_sol = best_swap
+                self.tabu_list.append((min(i, j), max(i, j)))
+
+                # Accept if better than current (or aspiration: better than best)
+                if trial_sol.objective < self.current_solution.objective or \
+                   trial_sol.objective < self.best_solution.objective:
+                    self.current_solution = trial_sol
+                    no_improve_count = 0
+
+                    if trial_sol.objective < self.best_solution.objective:
+                        self.best_solution = Solution(
+                            copy(trial_seq),
+                            deepcopy(trial_sol.positions),
+                            copy(trial_sol.objective))
+                        if not self.config['is_production']:
+                            logger.info('Iter {}. NEW BEST: {}'.format(
+                                improve_idx, trial_sol.objective))
+                else:
+                    no_improve_count += 1
+
+            if not self.config['is_production'] and improve_idx % 10 == 0:
+                logger.info('Iter {}. current={} best={}'.format(
+                    improve_idx, self.current_solution.objective,
+                    self.best_solution.objective))
+
         return
 
     def get_best_solution(self):
