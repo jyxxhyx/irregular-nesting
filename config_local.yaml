@@ -13,7 +13,7 @@ nick_name: 'jiangyincaijiao1'
 # 缩放系数
 scale: 10
 # 额外间隔距离
-extra_offset: 3
+extra_offset: 2
 # 瑕疵的额外间隔距离
 extra_hole_offset: 0
 # 圆形瑕疵近似多边形边数
