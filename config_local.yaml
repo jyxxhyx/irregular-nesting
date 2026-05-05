@@ -23,9 +23,9 @@ polygon_vertices: 100
 hausdorff_threshold: 0
 
 # 左底变种方法中，目标函数x轴初始权重
-initial_weight: 0.5
+initial_weight: 0.3
 # 左底变种方法中，目标函数x轴单次迭代增加权重
-increment_weight: 0.1
+increment_weight: 0.05
 
 # 邻域搜索次数
 local_search_iteration: 50
