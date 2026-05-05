@@ -1,0 +1,2 @@
+experiment	avg_utilization	avg_length	total_time	status	description
+exp0	81.494	15828.35	636.0	OK	baseline: default config, local_search_iteration=0, rectangular_area_descending, scale=10, extra_offset=3, initial_weight=0.5, increment_weight=0.1. Per-instance: L0002=80.408%, L0003=81.480%, L0004=82.866%, L0005=81.221%

@@ -68,7 +68,7 @@ class TabuSearch(BaseAlg):
                     self.current_solution.objective))
             if self.current_solution.objective < self.best_solution.objective:
                 self.best_solution = Solution(
-                    copy(initial_sequence),
+                    copy(self.current_solution.sequences),
                     deepcopy(self.current_solution.positions),
                     copy(self.current_solution.objective))
             else:
