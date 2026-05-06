@@ -4,3 +4,9 @@
 *.zip
 *.pdf
 *.png
+
+# NFP cache files (100MB+)
+*_nfps.json
+
+# Python venv
+.venv/
