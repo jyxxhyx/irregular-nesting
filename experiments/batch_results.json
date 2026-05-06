@@ -1,32 +1,32 @@
 {
-  "avg_utilization": 82.86,
-  "avg_length": 15566.9,
-  "total_time": 5251.6,
+  "avg_utilization": 83.017,
+  "avg_length": 15536.525,
+  "total_time": 22988.2,
   "num_instances": 4,
   "per_instance": [
     {
       "batch": "L0002",
-      "utilization": 81.719,
-      "material_length": 16861.3,
-      "time": 1437.16
+      "utilization": 81.993,
+      "material_length": 16804.9,
+      "time": 6727.95
     },
     {
       "batch": "L0003",
-      "utilization": 83.263,
-      "material_length": 15675.2,
-      "time": 1186.12
+      "utilization": 83.282,
+      "material_length": 15671.5,
+      "time": 5720.49
     },
     {
       "batch": "L0004",
       "utilization": 84.232,
       "material_length": 14631.4,
-      "time": 1107.33
+      "time": 3325.9
     },
     {
       "batch": "L0005",
-      "utilization": 82.226,
-      "material_length": 15099.7,
-      "time": 1521.04
+      "utilization": 82.561,
+      "material_length": 15038.3,
+      "time": 7213.83
     }
   ]
 }

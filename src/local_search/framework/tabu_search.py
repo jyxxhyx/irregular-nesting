@@ -116,8 +116,8 @@ class TabuSearch(BaseAlg):
         return
 
     def solve(self):
-        """Improved Tabu Search: 8+ sorting strategies, swap-only neighborhood,
-        more iterations."""
+        """Multi-restart Tabu Search: multiple independent restarts from
+        best_solution, each with fresh tabu list and different random seed."""
         import random as _random
         _random.seed(42)
         logger = logging.getLogger(__name__)
@@ -176,84 +176,93 @@ class TabuSearch(BaseAlg):
             return
 
         n = len(self.problem.shapes)
-        tabu_tenure = max(10, n // 10)
-        self.tabu_list = deque(maxlen=tabu_tenure)
-        no_improve_count = 0
+        num_restarts = max(1, max_iter // 50)  # e.g., 100 iter -> 2 restarts of 50
+        iters_per_restart = max(20, max_iter // num_restarts)
 
-        for improve_idx in range(max_iter):
-            # Diversification: perturb if stuck too long
-            if no_improve_count > 0 and no_improve_count % 50 == 0:
-                seq = self.current_solution.sequences
-                k = random.randint(1, min(10, n - 1))
-                split = random.randint(1, n - k)
-                segment = seq[split:split + k]
-                remaining = seq[:split] + seq[split + k:]
-                insert_pos = random.randint(0, len(remaining))
-                new_seq = remaining[:insert_pos] + segment + remaining[insert_pos:]
-                self.current_solution.sequences = new_seq
+        total_iter = 0
+        for restart_idx in range(num_restarts):
+            # Fresh start from best_solution with perturbation
+            if restart_idx > 0:
+                # Perturb: shuffle a segment of the best solution
+                seq = list(self.best_solution.sequences)
+                k = min(n // 4, random.randint(5, max(5, n // 3)))
+                positions = list(range(n))
+                random.shuffle(positions)
+                # Apply k random swaps as perturbation
+                for swap_i in range(k):
+                    a = positions[swap_i * 2 % n]
+                    b = positions[(swap_i * 2 + 1) % n]
+                    seq[a], seq[b] = seq[b], seq[a]
+
+                self.current_solution = Solution(seq)
                 self.current_solution.generate_positions(
                     self.problem, self.nfps, self.config)
                 self.current_solution.generate_objective(self.problem)
                 if not self.config['is_production']:
-                    logger.info('Perturb iter {}. obj={}'.format(
-                        improve_idx, self.current_solution.objective))
-                if self.current_solution.objective < self.best_solution.objective:
-                    self.best_solution = Solution(
-                        copy(self.current_solution.sequences),
-                        deepcopy(self.current_solution.positions),
-                        copy(self.current_solution.objective))
-                    no_improve_count = 0
-                continue
+                    logger.info('Restart {}. perturbed obj={}'.format(
+                        restart_idx, self.current_solution.objective))
 
-            # Sample candidate swaps and evaluate
-            num_candidates = min(5, max(1, n // 10))
-            best_swap = None
-            best_swap_obj = float('inf')
+            # Fresh tabu list for each restart
+            tabu_tenure = max(10, n // 10)
+            self.tabu_list = deque(maxlen=tabu_tenure)
+            no_improve_count = 0
 
-            for _ in range(num_candidates):
-                i = randint(0, n - 1)
-                j = randint(0, n - 1)
-                if i == j:
-                    continue
-                swap_key = (min(i, j), max(i, j))
-                if swap_key in self.tabu_list:
-                    continue
+            for local_idx in range(iters_per_restart):
+                total_iter += 1
 
-                trial_seq = swap_two_shapes(
-                    self.current_solution.sequences, i, j)
-                trial_sol = Solution(trial_seq)
-                trial_sol.generate_positions(
-                    self.problem, self.nfps, self.config)
-                trial_sol.generate_objective(self.problem)
+                # Sample candidate swaps and evaluate
+                num_candidates = min(5, max(1, n // 10))
+                best_swap = None
+                best_swap_obj = float('inf')
 
-                if trial_sol.objective < best_swap_obj:
-                    best_swap_obj = trial_sol.objective
-                    best_swap = (i, j, trial_seq, trial_sol)
+                for _ in range(num_candidates):
+                    i = randint(0, n - 1)
+                    j = randint(0, n - 1)
+                    if i == j:
+                        continue
+                    swap_key = (min(i, j), max(i, j))
+                    if swap_key in self.tabu_list:
+                        continue
 
-            if best_swap is not None:
-                i, j, trial_seq, trial_sol = best_swap
-                self.tabu_list.append((min(i, j), max(i, j)))
+                    trial_seq = swap_two_shapes(
+                        self.current_solution.sequences, i, j)
+                    trial_sol = Solution(trial_seq)
+                    trial_sol.generate_positions(
+                        self.problem, self.nfps, self.config)
+                    trial_sol.generate_objective(self.problem)
 
-                if trial_sol.objective < self.current_solution.objective or \
-                   trial_sol.objective < self.best_solution.objective:
-                    self.current_solution = trial_sol
-                    no_improve_count = 0
+                    if trial_sol.objective < best_swap_obj:
+                        best_swap_obj = trial_sol.objective
+                        best_swap = (i, j, trial_seq, trial_sol)
 
-                    if trial_sol.objective < self.best_solution.objective:
-                        self.best_solution = Solution(
-                            copy(trial_seq),
-                            deepcopy(trial_sol.positions),
-                            copy(trial_sol.objective))
-                        if not self.config['is_production']:
-                            logger.info('Iter {}. NEW BEST: {}'.format(
-                                improve_idx, trial_sol.objective))
-                else:
-                    no_improve_count += 1
+                if best_swap is not None:
+                    i, j, trial_seq, trial_sol = best_swap
+                    self.tabu_list.append((min(i, j), max(i, j)))
 
-            if not self.config['is_production'] and improve_idx % 10 == 0:
-                logger.info('Iter {}. current={} best={}'.format(
-                    improve_idx, self.current_solution.objective,
-                    self.best_solution.objective))
+                    if trial_sol.objective < self.current_solution.objective or \
+                       trial_sol.objective < self.best_solution.objective:
+                        self.current_solution = trial_sol
+                        no_improve_count = 0
+
+                        if trial_sol.objective < self.best_solution.objective:
+                            self.best_solution = Solution(
+                                copy(trial_seq),
+                                deepcopy(trial_sol.positions),
+                                copy(trial_sol.objective))
+                            if not self.config['is_production']:
+                                logger.info('Restart {} Iter {}. NEW BEST: {}'.format(
+                                    restart_idx, local_idx, trial_sol.objective))
+                    else:
+                        no_improve_count += 1
+
+                if not self.config['is_production'] and local_idx % 10 == 0:
+                    logger.info('Restart {} Iter {}. current={} best={}'.format(
+                        restart_idx, local_idx, self.current_solution.objective,
+                        self.best_solution.objective))
+
+            if not self.config['is_production']:
+                logger.info('Restart {} done. best={}'.format(
+                    restart_idx, self.best_solution.objective))
 
         return
 
