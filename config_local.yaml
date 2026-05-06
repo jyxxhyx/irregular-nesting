@@ -13,7 +13,7 @@ nick_name: 'jiangyincaijiao1'
 # 缩放系数
 scale: 10
 # 额外间隔距离
-extra_offset: 2
+extra_offset: 3
 # 瑕疵的额外间隔距离
 extra_hole_offset: 0
 # 圆形瑕疵近似多边形边数
@@ -28,7 +28,7 @@ initial_weight: 0.3
 increment_weight: 0.05
 
 # 邻域搜索次数
-local_search_iteration: 50
+local_search_iteration: 200
 
 # 是否为debug模式（是的话会输出单步迭代图片）
 is_debug: False

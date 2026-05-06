@@ -22,6 +22,89 @@ from multiprocessing import Pool
 import ujson
 
 
+def _random_shuffle(problem: Problem):
+    """随机排序"""
+    import random as _r
+    keys = list(problem.shapes.keys())
+    _r.shuffle(keys)
+    return keys
+
+
+def _width_descending(problem: Problem):
+    """按宽度降序"""
+    return [
+        key for key, _ in sorted(
+            problem.shapes.items(),
+            key=lambda item: item[1][0].calculate_offset_width(),
+            reverse=True)
+    ]
+
+
+def _height_descending(problem: Problem):
+    """按高度降序"""
+    return [
+        key for key, _ in sorted(
+            problem.shapes.items(),
+            key=lambda item: item[1][0].max_y - item[1][0].min_y,
+            reverse=True)
+    ]
+
+
+def _aspect_ratio_descending(problem: Problem):
+    """按长宽比降序（细长优先）"""
+    return [
+        key for key, _ in sorted(
+            problem.shapes.items(),
+            key=lambda item: item[1][0].calculate_offset_width() /
+                max(0.001, item[1][0].max_y - item[1][0].min_y),
+            reverse=True)
+    ]
+
+
+def _compactness_descending(problem: Problem):
+    """按紧凑度降序（面积/外接矩形面积）"""
+    return [
+        key for key, _ in sorted(
+            problem.shapes.items(),
+            key=lambda item: item[1][0].area /
+                max(0.001, item[1][0].calculate_rectangular_area()),
+            reverse=True)
+    ]
+
+
+def insert_shape(sequence, i, j):
+    """将位置 i 的零件插入到位置 j"""
+    seq = list(copy(sequence))
+    item = seq.pop(i)
+    if j > i:
+        j -= 1
+    seq.insert(j, item)
+    return seq
+
+
+def reverse_segment(sequence, i, j):
+    """反转序列中 [i, j) 的片段"""
+    seq = list(copy(sequence))
+    seq[i:j] = seq[i:j][::-1]
+    return seq
+
+
+def or_opt(sequence, i, j, k):
+    """OR-opt: 取出 [i, i+k) 的片段，插入到位置 j"""
+    seq = list(copy(sequence))
+    segment = seq[i:i+k]
+    remaining = seq[:i] + seq[i+k:]
+    remaining.insert(j, segment)
+    # Flatten
+    result = []
+    for item in remaining:
+        if isinstance(item, list):
+            result.extend(item)
+        else:
+            result.append(item)
+    return result
+
+
 class TabuSearch(BaseAlg):
     def __init__(self, problem: Problem, config):
         self.problem = problem
@@ -33,19 +116,22 @@ class TabuSearch(BaseAlg):
         return
 
     def solve(self):
-        """Improved Tabu Search with proper tabu tenure, multi-neighborhood,
-        and intensification/diversification."""
+        """Improved Tabu Search: 8+ sorting strategies, swap-only neighborhood,
+        more iterations."""
         import random as _random
         _random.seed(42)
         logger = logging.getLogger(__name__)
 
         # --- Construction phase ---
-        # Try multiple sorting strategies, pick the best initial solution
         sorting_strategies = [
             rectangular_area_descending,
             polygon_area_descending,
             offset_polygon_area_descending,
             rectangular_diagonal_descending,
+            rectangular_residual_area_descending,
+            _width_descending,
+            _height_descending,
+            _compactness_descending,
         ]
 
         best_init_obj = float('inf')
@@ -58,6 +144,19 @@ class TabuSearch(BaseAlg):
             if sol.objective < best_init_obj:
                 best_init_obj = sol.objective
                 best_init_seq = seq
+
+        # Also try 3 random shuffles
+        for seed in [123, 456, 789]:
+            _random.seed(seed)
+            seq = _random_shuffle(self.problem)
+            sol = Solution(seq)
+            sol.generate_positions(self.problem, self.nfps, self.config)
+            sol.generate_objective(self.problem)
+            if sol.objective < best_init_obj:
+                best_init_obj = sol.objective
+                best_init_seq = seq
+
+        _random.seed(42)  # reset
 
         self.current_solution = Solution(best_init_seq)
         self.current_solution.generate_positions(self.problem, self.nfps,
@@ -80,12 +179,10 @@ class TabuSearch(BaseAlg):
         tabu_tenure = max(10, n // 10)
         self.tabu_list = deque(maxlen=tabu_tenure)
         no_improve_count = 0
-        max_no_improve = max_iter // 2
 
         for improve_idx in range(max_iter):
             # Diversification: perturb if stuck too long
             if no_improve_count > 0 and no_improve_count % 50 == 0:
-                # Random perturbation: shift a segment
                 seq = self.current_solution.sequences
                 k = random.randint(1, min(10, n - 1))
                 split = random.randint(1, n - k)
@@ -109,7 +206,7 @@ class TabuSearch(BaseAlg):
                 continue
 
             # Sample candidate swaps and evaluate
-            num_candidates = min(3, max(1, n // 10))
+            num_candidates = min(5, max(1, n // 10))
             best_swap = None
             best_swap_obj = float('inf')
 
@@ -122,7 +219,6 @@ class TabuSearch(BaseAlg):
                 if swap_key in self.tabu_list:
                     continue
 
-                # Evaluate swap
                 trial_seq = swap_two_shapes(
                     self.current_solution.sequences, i, j)
                 trial_sol = Solution(trial_seq)
@@ -138,7 +234,6 @@ class TabuSearch(BaseAlg):
                 i, j, trial_seq, trial_sol = best_swap
                 self.tabu_list.append((min(i, j), max(i, j)))
 
-                # Accept if better than current (or aspiration: better than best)
                 if trial_sol.objective < self.current_solution.objective or \
                    trial_sol.objective < self.best_solution.objective:
                     self.current_solution = trial_sol
